@@ -1,7 +1,12 @@
-name: Build HGhub Android ARM64
+name: Get HGhub Android ARM64 APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/android-arm64.yml
 
 permissions:
   contents: read
@@ -12,105 +17,43 @@ concurrency:
 
 jobs:
   android-arm64:
-    name: Build Android ARM64 APK
+    name: Fetch and verify official ARM64 APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout build repository
-        uses: actions/checkout@v4
-
-      - name: Checkout upstream HGhub v1.2.1
-        uses: actions/checkout@v4
-        with:
-          repository: Minireel/HGhub
-          ref: v1.2.1
-          path: source
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: source/pnpm-lock.yaml
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android SDK and NDK
-        working-directory: source
+      - name: Get latest upstream stable release
+        id: release
+        shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          "$SDKM" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
-          echo "NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          API="https://api.github.com/repos/Minireel/HGhub/releases/latest"
+          META="$(curl -fsSL -H "Accept: application/vnd.github+json" "$API")"
+          VERSION="$(jq -r '.tag_name' <<< "$META")"
+          ASSET="$(jq -r '.assets[] | select(.name | endswith("_arm64.apk")) | .browser_download_url' <<< "$META" | head -n 1)"
+          DIGEST="$(jq -r '.assets[] | select(.name | endswith("_arm64.apk")) | .digest' <<< "$META" | head -n 1)"
+          if [[ -z "$VERSION" || "$VERSION" == "null" || -z "$ASSET" || "$ASSET" == "null" || -z "$DIGEST" || "$DIGEST" == "null" ]]; then
+            echo "::error::Latest upstream release has no ARM64 APK or SHA-256 digest"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST#sha256:}" >> "$GITHUB_OUTPUT"
+          echo "Upstream release: $VERSION"
+          echo "Asset: $ASSET"
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Cache Rust build
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: source/src-tauri -> target
-          key: android-arm64
-
-      - name: Install JavaScript dependencies
-        working-directory: source
-        run: pnpm install --frozen-lockfile
-
-      - name: Initialize Android project
-        working-directory: source
-        run: pnpm tauri android init --ci
-
-      - name: Build ARM64 APK
-        working-directory: source
-        run: pnpm tauri android build --apk --target aarch64
-
-      - name: Sign APK for installation
-        working-directory: source
+      - name: Download official signed APK
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          KEYSTORE="$RUNNER_TEMP/hghub-build.keystore"
-          STORE_PASS="$(openssl rand -hex 16)"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE" \
-            -storepass "$STORE_PASS" \
-            -keypass "$STORE_PASS" \
-            -alias hghub-build \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=HGhub Android Build"
-          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner"
-          mapfile -t APKS < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk')
-          if [ "${#APKS[@]}" -eq 0 ]; then
-            echo "::error::No APK was produced"
-            exit 1
-          fi
-          for APK in "${APKS[@]}"; do
-            "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias hghub-build \
-              --ks-pass "pass:$STORE_PASS" --key-pass "pass:$STORE_PASS" \
-              --v4-signing-enabled false --out artifacts/HGhub_v1.2.1_arm64.apk "$APK"
-          done
-          "$APKSIGNER" verify --verbose artifacts/HGhub_v1.2.1_arm64.apk
-          ls -lh artifacts
-          rm -f "$KEYSTORE"
+          curl -fL "${{ steps.release.outputs.asset }}" -o "artifacts/HGhub_${{ steps.release.outputs.version }}_arm64.apk"
+          echo "${{ steps.release.outputs.digest }}  artifacts/HGhub_${{ steps.release.outputs.version }}_arm64.apk" | sha256sum --check -
+          unzip -t "artifacts/HGhub_${{ steps.release.outputs.version }}_arm64.apk" >/dev/null
+          ls -lh artifacts/
 
-      - name: Upload APK
+      - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: HGhub-v1.2.1-Android-ARM64
-          path: source/artifacts/HGhub_v1.2.1_arm64.apk
+          name: HGhub-${{ steps.release.outputs.version }}-Android-ARM64
+          path: artifacts/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
