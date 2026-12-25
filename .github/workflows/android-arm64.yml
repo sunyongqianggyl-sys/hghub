@@ -26,7 +26,8 @@ jobs:
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/Minireel/HGhub/releases/latest"
-          META="$(curl -fsSL -H "Accept: application/vnd.github+json" "$API")"
+          GH_TOKEN="${{ github.token }}"
+          META="$(curl -fsSL -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" "$API")"
           VERSION="$(jq -r '.tag_name' <<< "$META")"
           ASSET="$(jq -r '.assets[] | select(.name | endswith("_arm64.apk")) | .browser_download_url' <<< "$META" | head -n 1)"
           DIGEST="$(jq -r '.assets[] | select(.name | endswith("_arm64.apk")) | .digest' <<< "$META" | head -n 1)"
