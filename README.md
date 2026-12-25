@@ -1,9 +1,24 @@
-# HGhub Android ARM64 build
+# HGhub Android ARM64 APK
 
-This repository contains a GitHub Actions workflow to build the upstream HGhub v1.2.1 Android ARM64 APK.
+This repository fetches the latest stable **officially signed** Android ARM64 APK from the upstream project [Minireel/HGhub](https://github.com/Minireel/HGhub).
 
-The workflow checks out the upstream source at the v1.2.1 tag, builds it on GitHub-hosted Ubuntu, signs the APK for installation, and uploads it as a workflow artifact.
+## Build / download
 
-To run: open Actions -> Build HGhub Android ARM64 -> Run workflow.
+1. Open **Actions**.
+2. Select **Get HGhub Android ARM64 APK**.
+3. Click **Run workflow**. Updating this workflow on the `main` branch also triggers it automatically.
+4. Open the completed run and download the artifact named `HGhub-<version>-Android-ARM64`.
 
-Upstream project: https://github.com/Minireel/HGhub
+The workflow:
+- Detects the latest stable upstream GitHub Release automatically.
+- Downloads the upstream `_arm64.apk` asset without modifying it.
+- Verifies the SHA-256 digest published by GitHub Releases and checks APK archive integrity.
+- Uploads the verified APK as a 30-day workflow artifact.
+
+## Important
+
+This workflow **retrieves the upstream release APK; it does not rebuild or modify HGhub source code**. Using the official APK preserves the upstream signing identity and avoids generating a different random signing key on every run.
+
+Your vivo X200 Pro uses ARM64, so choose the `_arm64.apk` artifact.
+
+Upstream project and release notes: https://github.com/Minireel/HGhub/releases
